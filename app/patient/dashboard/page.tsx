@@ -24,8 +24,8 @@ type AvailableSlot = {
 type MyAppointment = {
   id: string;
   status: "active" | "done" | "cancelled";
-  slots: { start_time: string; end_time: string };
-  doctors: { name: string; specialty: string };
+  slots: { id: string; start_time: string; end_time: string };
+  doctors: { id: string; name: string; specialty: string };
 };
 
 function formatDateTime(iso: string) {
@@ -74,17 +74,17 @@ export default function PatientDashboard() {
         .eq("is_booked", false)
         .order("start_time");
 
-      setAvailableSlots((slotsData as AvailableSlot[]) ?? []);
+      setAvailableSlots((slotsData as any as AvailableSlot[]) ?? []);
 
       const { data: apptData } = await supabase
         .from("appointments")
         .select(
-          "id, status, slots(start_time, end_time), doctors(name, specialty)"
+          "id, status, slots(id, start_time, end_time), doctors(id, name, specialty)"
         )
         .eq("patient_id", user.id)
         .order("created_at", { ascending: false });
 
-      setMyAppointments((apptData as MyAppointment[]) ?? []);
+      setMyAppointments((apptData as any as MyAppointment[]) ?? []);
       setLoading(false);
     }
 
@@ -94,17 +94,27 @@ export default function PatientDashboard() {
   async function handleBook(slotId: string, doctorId: string) {
     setActionMsg("");
     setBookingSlotId(slotId);
+    console.log("SENDING:", {
+  patient_id: patient?.id,
+  doctor_id: doctorId,
+  slot_id: slotId,
+  });
 
     const res = await fetch("/api/appointments/book", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ slotId, doctorId }),
+      body: JSON.stringify({patient_id: patient?.id,  
+      doctor_id: doctorId,
+      slot_id: slotId, }),
     });
     const data = await res.json();
 
     if (res.ok) {
       setActionMsg("Appointment booked successfully!");
-      setAvailableSlots((prev) => prev.filter((s) => s.id !== slotId));
+      if (data.appointment) {
+        setMyAppointments(prev => [data.appointment as any as MyAppointment, ...prev]);
+        setAvailableSlots((prev) => prev.filter((s) => s.id !== slotId));
+      }
     } else {
       setActionMsg(data.error ?? "Booking failed.");
     }
@@ -117,17 +127,37 @@ export default function PatientDashboard() {
     const res = await fetch("/api/appointments/cancel", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ appointmentId, action: "cancel" }),
+      body: JSON.stringify({ appointmentId, action: "cancel", role: "patient" }),
     });
     const data = await res.json();
 
     if (res.ok) {
       setActionMsg("Appointment cancelled.");
+      
+      const cancelledAppt = myAppointments.find(a => a.id === appointmentId);
+      
       setMyAppointments((prev) =>
         prev.map((a) =>
           a.id === appointmentId ? { ...a, status: "cancelled" } : a
         )
       );
+
+      if (cancelledAppt && cancelledAppt.slots?.id && cancelledAppt.doctors?.id) {
+        setAvailableSlots(prev => {
+          if (prev.some(s => s.id === cancelledAppt.slots?.id)) return prev;
+          const newSlot: AvailableSlot = {
+            id: cancelledAppt.slots.id,
+            start_time: cancelledAppt.slots.start_time,
+            end_time: cancelledAppt.slots.end_time,
+            doctors: {
+              id: cancelledAppt.doctors.id,
+              name: cancelledAppt.doctors.name,
+              specialty: cancelledAppt.doctors.specialty
+            }
+          };
+          return [...prev, newSlot].sort((a, b) => new Date(a.start_time).getTime() - new Date(b.start_time).getTime());
+        });
+      }
     } else {
       setActionMsg(data.error ?? "Cancellation failed.");
     }

@@ -23,7 +23,7 @@ type Appointment = {
   status: "active" | "done" | "cancelled";
   created_at: string;
   patients: { name: string };
-  slots: { start_time: string; end_time: string };
+  slots: { id: string; start_time: string; end_time: string };
 };
 
 function formatDateTime(iso: string) {
@@ -75,11 +75,11 @@ export default function DoctorDashboard() {
 
       const { data: apptData } = await supabase
         .from("appointments")
-        .select("id, status, created_at, patients(name), slots(start_time, end_time)")
+        .select("id, status, created_at, patients(name), slots(id, start_time, end_time)")
         .eq("doctor_id", user.id)
         .order("created_at", { ascending: false });
 
-      setAppointments((apptData as Appointment[]) ?? []);
+      setAppointments((apptData as any as Appointment[]) ?? []);
       setLoading(false);
     }
 
@@ -94,11 +94,14 @@ export default function DoctorDashboard() {
     const res = await fetch("/api/appointments/cancel", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ appointmentId, action }),
+      body: JSON.stringify({ appointmentId, action, role: "doctor" }),
     });
     const data = await res.json();
     if (res.ok) {
       setActionMsg("Updated successfully.");
+      
+      const appt = appointments.find(a => a.id === appointmentId);
+      
       setAppointments((prev) =>
         prev.map((a) =>
           a.id === appointmentId
@@ -106,6 +109,12 @@ export default function DoctorDashboard() {
             : a
         )
       );
+      
+      if (action === "cancel" && appt && appt.slots?.id) {
+        setSlots((prev) =>
+          prev.map((s) => (s.id === appt.slots.id ? { ...s, is_booked: false } : s))
+        );
+      }
     } else {
       setActionMsg(data.error ?? "Something went wrong.");
     }

@@ -17,6 +17,12 @@ export default function Home() {
         >
           Patient Login
         </Link>
+        <Link
+          href="/admin/login"
+          className="rounded-lg bg-gray-800 px-6 py-3 font-medium text-white hover:bg-gray-900"
+        >
+          Admin Login
+        </Link>
       </div>
     </main>
   );
